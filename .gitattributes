@@ -1,0 +1,4 @@
+# Auto detect text files and perform LF normalization. The transcripts in
+# docs/transcripts/ write the chopper's bytes as <CR> and \t, never raw, so
+# normalising line endings cannot change what they record.
+* text=auto

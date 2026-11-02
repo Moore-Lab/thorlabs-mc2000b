@@ -1,0 +1,184 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MC2000B chopper</title>
+<link rel="stylesheet" href="static/chopper.css">
+<!-- Empty data: icon, not a file: it stops the browser asking a standalone run
+     for a /favicon.ico this app does not serve. Nothing on this page is fetched
+     from another host: the rig runs offline. -->
+<link rel="icon" href="data:,">
+<script>
+// Framed by the DAQ panel? Its rail names the subsystem, so this page's title
+// would repeat it. Only the title goes: the connection state and the SIMULATED
+// badge are live state the rail does not carry.
+if (window.parent !== window) document.documentElement.classList.add("embedded");
+</script>
+</head>
+<body>
+<header>
+  <b id="title">Thorlabs MC2000B</b>
+  <span class="simbadge" id="simbadge" hidden>simulated &mdash; not hardware</span>
+  <span class="statepill standby" id="headpill" hidden>standby</span>
+  <span class="status" id="info">connecting&hellip;</span>
+</header>
+
+<div class="wrap">
+
+  <h2>Connection</h2>
+  <div class="card wideblock" id="conncard">
+    <div class="row">
+      <label class="fixed" for="devsel">Device</label>
+      <select id="devsel" class="wide"><option value="auto">auto (the one MC2000B on USB)</option></select>
+      <button id="scan" class="ghost">scan</button>
+    </div>
+    <div class="row">
+      <button id="connect">connect</button>
+      <button id="disconnect" class="ghost">disconnect</button>
+      <span class="hint">disconnecting releases the port; the blade keeps doing what it was doing</span>
+    </div>
+    <div class="statusline" id="conn-stat"></div>
+    <div class="detail" id="conn-detail"></div>
+  </div>
+
+  <h2>Chopper</h2>
+  <div class="grid">
+
+    <div class="card chan" id="runcard">
+      <h3><span class="dot off" id="run-dot"></span> Blade
+        <span class="statepill standby" id="run-pill">standby</span>
+        <span class="spacer"></span>
+        <span class="val" id="run-head"></span></h3>
+      <div class="bar runbar">
+        <button id="run" class="big">start</button>
+        <div class="readout">
+          <div><span class="lbl">REF OUT</span> <span class="bigval" id="refout">&mdash;</span></div>
+          <div id="extrow" hidden><span class="lbl">EXT REF IN</span>
+            <span class="bigval" id="extin">&mdash;</span></div>
+        </div>
+      </div>
+      <table class="rings" id="rings" aria-label="what each ring chops at">
+        <thead><tr><th>ring</th><th>slots</th><th>chops at</th><th>range</th><th></th></tr></thead>
+        <tbody id="rings-body"></tbody>
+      </table>
+      <div class="hint" id="rings-hint"></div>
+      <div class="warnbox" id="run-warn" hidden></div>
+      <div class="statusline" id="run-stat"></div>
+      <div class="detail" id="run-detail"></div>
+      <div class="notice" id="run-notice" hidden></div>
+    </div>
+
+    <div class="card chan" id="setcard">
+      <h3>Settings <span class="spacer"></span>
+        <button class="ghost tiny" id="revert"
+                title="discard unapplied edits and show what the chopper holds">revert</button></h3>
+
+      <div class="row">
+        <label class="fixed" for="s-frequency">Frequency</label>
+        <input type="text" id="s-frequency" class="num" inputmode="numeric" autocomplete="off"
+               spellcheck="false">
+        <span class="unit">Hz</span>
+        <span class="hint" id="s-frequency-hint"></span>
+      </div>
+      <div class="row">
+        <label class="fixed" for="s-phase">Phase</label>
+        <input type="text" id="s-phase" class="num" inputmode="numeric" autocomplete="off">
+        <span class="unit">degrees (0-360)</span>
+      </div>
+
+      <div class="standby-block" id="standby-block">
+        <div class="row">
+          <label class="fixed" for="s-reference">Reference</label>
+          <select id="s-reference"></select>
+          <span class="hint" id="s-reference-hint"></span>
+        </div>
+        <div class="row">
+          <label class="fixed" for="s-output">REF OUT</label>
+          <select id="s-output"></select>
+        </div>
+        <div class="row">
+          <label class="fixed" for="s-nharmonic">Harmonic N</label>
+          <input type="text" id="s-nharmonic" class="num s" inputmode="numeric" autocomplete="off">
+          <label for="s-dharmonic">divider D</label>
+          <input type="text" id="s-dharmonic" class="num s" inputmode="numeric" autocomplete="off">
+          <span class="unit">(1-15 each)</span>
+        </div>
+        <div class="hint formula" id="s-harmonic-hint"></div>
+        <div class="row" id="oncycle-row" hidden>
+          <label class="fixed" for="s-oncycle">On cycle</label>
+          <input type="text" id="s-oncycle" class="num s" inputmode="numeric" autocomplete="off">
+          <span class="unit">% (1-50, as set on the blade)</span>
+        </div>
+        <div class="lockhint" id="standby-why" hidden></div>
+        <label class="chk restartchk" id="restart-label" hidden>
+          <input type="checkbox" id="restart">
+          stop, change, restart: the blade will STOP, take the change, and spin up again</label>
+      </div>
+
+      <div class="row">
+        <label class="fixed" for="s-intensity">Display</label>
+        <input type="text" id="s-intensity" class="num s" inputmode="numeric" autocomplete="off">
+        <span class="unit">intensity (1-10)</span>
+      </div>
+
+      <div class="bar">
+        <button id="apply">apply</button>
+        <span class="hint">Enter applies the field it is typed in</span>
+      </div>
+      <div class="warnbox refusal" id="set-refusal" role="status" hidden></div>
+      <div class="statusline" id="set-stat"></div>
+
+      <div class="row">
+        <span class="lbl fixed">Blade</span>
+        <span class="val" id="blade-now">&mdash;</span>
+      </div>
+      <details id="advanced">
+        <summary>advanced: change the blade setting</summary>
+        <div class="hint">The setting has to match the blade physically on the optical head:
+          a wrong one makes every frequency the chopper reports wrong. Standby only.</div>
+        <div class="row">
+          <label class="fixed" for="blade-sel">Blade</label>
+          <select id="blade-sel" class="wide"></select>
+        </div>
+        <label class="chk"><input type="checkbox" id="blade-confirm">
+          <span id="blade-confirm-text">the blade on the optical head is this one</span></label>
+        <div class="bar">
+          <button id="blade-apply" class="warn">set the blade</button>
+        </div>
+        <div class="statusline" id="blade-stat"></div>
+      </details>
+      <div class="notice" id="set-notice" hidden></div>
+    </div>
+  </div>
+
+  <div id="refsection" hidden>
+    <h2>External reference</h2>
+    <div class="card wideblock" id="refcard">
+      <h3><span class="dot off" id="ref-dot"></span> <span id="ref-label">external reference</span>
+        <span class="spacer"></span>
+        <span class="val" id="ref-head"></span></h3>
+      <div class="row">
+        <label class="fixed" for="ref-freq">Frequency</label>
+        <input type="text" id="ref-freq" class="num" autocomplete="off" spellcheck="false">
+        <span class="unit">Hz</span>
+        <button id="ref-setfreq" class="ghost">set</button>
+        <span class="hint" id="ref-range"></span>
+      </div>
+      <div class="row">
+        <span class="lbl fixed">Output</span>
+        <button id="ref-on" class="ghost">switch on</button>
+        <button id="ref-off" class="ghost">switch off</button>
+        <span class="spacer"></span>
+        <button id="ref-lock">lock the chopper to it</button>
+      </div>
+      <div class="hint" id="ref-lock-hint">stops the blade if it runs, sets the reference to the
+        EXT input of the same ring, sets this source to the frequency above and switches it on,
+        starts the blade and waits for the lock</div>
+      <div class="detail steps" id="ref-steps"></div>
+      <div class="statusline" id="ref-stat"></div>
+      <div class="detail" id="ref-detail"></div>
+    </div>
+  </div>
+</div>
+
+<script src="static/chopper.js"></script>
+</body></html>

@@ -1,0 +1,23 @@
+# thorlabs-mc2000b dependencies. Install with: pip install -r requirements.txt
+#
+# The driver, the command line and the simulator need only the standard
+# library: on Windows the serial port is driven through kernel32 by ctypes
+# (mc2000b/transport.py), so a stock Python talks to the chopper with nothing
+# installed. The web page is the only part with requirements.
+
+# Web control page (mc2000b.webapp)
+fastapi
+uvicorn
+
+# The tests (python -m pytest tests): pytest, and httpx for FastAPI's TestClient.
+# Not needed to drive the chopper. Uncomment to install them:
+# pytest
+# httpx
+
+# OPTIONAL serial backend
+#
+# pyserial is used whenever it imports, and off Windows (Linux, macOS) it is
+# the only backend, and its list_ports is how a chopper is found there. The rig
+# PC does not have it and does not need it: the Win32 backend does the same job.
+# Uncomment to install it:
+# pyserial

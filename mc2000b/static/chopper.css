@@ -1,0 +1,202 @@
+/* xsphere-daq — Thorlabs MC2000B chopper subsystem page.
+
+   The visual language of the Rigol generator page
+   (xsphere-rigol-dg822/rigol_dg822/static/rigol.css), the camera dock and the
+   panel shell (xsphere_daq/static/shell.css). The declarations are copied, not
+   linked to /rigol/static/rigol.css, so this app runs standalone and does not
+   depend on where the panel mounts the Rigol. No @import, no web fonts, no
+   images: the rig has no internet. */
+
+body { margin:0; background:#111; color:#ddd; font-family:system-ui,sans-serif;
+       font-size:14px; }
+/* Sticky, with a solid background content scrolls under: the SIMULATED badge
+   and the blade's run state must be on screen from every scroll position. */
+header { padding:8px 14px; background:#000; display:flex; align-items:center;
+         gap:10px; flex-wrap:wrap;
+         position:sticky; top:0; z-index:20; }
+header b { font-size:16px; }
+
+/* Framed by the DAQ panel (the guard in index.html): the rail names the
+   subsystem, so only the title goes. */
+.embedded header { padding:5px 14px; background:#0a0a0a; }
+.embedded header b#title { display:none; }
+
+.status { color:#7cf; font-size:12px; margin-left:auto; text-align:right; }
+.status.ok  { color:#7f7; }
+.status.err { color:#c77; }
+
+button { background:#264; color:#dfd; border:1px solid #486; border-radius:4px;
+         padding:6px 10px; cursor:pointer; font-size:13px; }
+button:hover { background:#386; }
+button:disabled { opacity:.45; cursor:default; }
+button.ghost { background:#222; color:#bbb; border-color:#444; }
+button.ghost:hover { background:#333; }
+button.warn { background:#622; color:#fdd; border-color:#a55; }
+button.warn:hover { background:#833; }
+button.warn.on { background:#a33; }
+button.tiny { padding:2px 7px; font-size:11px; }
+/* The run/stop control is the one the operator reaches for without reading:
+   twice the size of anything else on the card. */
+button.big { font-size:17px; font-weight:600; padding:12px 26px; min-width:120px;
+             letter-spacing:.04em; }
+:focus-visible { outline:2px solid #4a8; outline-offset:1px; }
+
+input[type=text], input[type=number], select {
+  background:#222; color:#ddd; border:1px solid #444; border-radius:3px;
+  padding:3px 5px; font-size:13px; font-family:inherit; }
+input:disabled, select:disabled { opacity:.45; }
+input[type=checkbox] { accent-color:#4a8; }
+input.num  { width:84px; }
+input.num.s { width:58px; }
+select.wide { flex:1 1 200px; min-width:120px; }
+/* An edited field that is not applied yet: the poll leaves it alone, so it
+   must look different from one that shows what the chopper holds. */
+input[data-dirty], select[data-dirty] { border-color:#a75; }
+
+/* ------------------------------------------------------- SIMULATED badge -- */
+.simbadge { display:inline-flex; align-items:center; gap:6px; background:#33260f;
+            border:1px solid #a75; border-radius:12px; padding:2px 10px;
+            color:#fda; font-size:11px; font-weight:600; letter-spacing:.09em;
+            text-transform:uppercase; }
+/* MUST come after the rule above: display:inline-flex beats the UA's [hidden],
+   and a SIMULATED badge left on screen while real hardware is driven is the
+   one lie this page must not tell. */
+.simbadge[hidden] { display:none; }
+.simbadge::before { content:"\26A0"; font-size:12px; }
+body.sim header { background:#2a1f08; box-shadow:inset 0 -2px 0 #a75; }
+/* A second guarantee, bound to the viewport rather than the document, so no
+   scroll position or zoom can hide that this is the simulator. */
+body.sim::after {
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:9999;
+  border:2px solid #a75;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.sim::after { animation:simpulse 4s ease-in-out infinite; }
+}
+@keyframes simpulse { 0%,100% { border-color:#a75; } 50% { border-color:#6a4a10; } }
+
+/* ------------------------------------------------------- blade run state -- */
+.statepill { display:inline-flex; align-items:center; gap:6px; border-radius:12px;
+             padding:2px 10px; font-size:11px; font-weight:600; letter-spacing:.09em;
+             text-transform:uppercase; border:1px solid #444; background:#222;
+             color:#aaa; }
+/* Same [hidden] trap as .simbadge: a stale LOCKED pill is a lie about the light
+   on the experiment. */
+.statepill[hidden] { display:none; }
+.statepill.spin { background:#33260f; border-color:#a75; color:#fda; }
+.statepill.spin::before { content:"\25CF"; color:#fb3; animation:recblink 1.6s infinite; }
+.statepill.locked { background:#143a1c; border-color:#4a8; color:#dfd; }
+.statepill.locked::before { content:"\25CF"; color:#7f7; }
+.statepill.unknown { background:#222; border-color:#744; color:#c99; }
+@keyframes recblink { 0%,45% { opacity:1 } 60%,100% { opacity:.25 } }
+@media (prefers-reduced-motion: reduce) {
+  .statepill.spin::before { animation:none; }
+}
+
+/* ------------------------------------------------------------- structure -- */
+.wrap { padding:12px 14px 28px; }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:#9ab;
+     border-bottom:1px solid #2a2a2a; padding-bottom:5px; margin:16px 0 12px; }
+h2:first-child { margin-top:4px; }
+
+.grid { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; }
+.card { background:#1a1a1a; border:1px solid #333; border-radius:6px; padding:10px; }
+.card h3 { margin:0 0 8px; font-size:14px; color:#dde; display:flex;
+           align-items:center; gap:8px; flex-wrap:wrap; }
+.card.chan { flex:1 1 380px; min-width:300px; max-width:560px; }
+.card.wideblock { max-width:min(1100px, 100%); }
+/* A spinning blade is the state that changes what reaches the experiment, so
+   the whole card is marked (the Rigol's .card.chan.on). */
+.card.chan.running { border-color:#a75; box-shadow:0 0 0 1px #a75 inset; }
+.card.chan.running.locked { border-color:#4a8; box-shadow:0 0 0 1px #4a8 inset; }
+
+.row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:7px 0; }
+/* The same [hidden] trap: without it the on-cycle row shows for every blade,
+   inviting a setting only the MC1F10A has. */
+.row[hidden] { display:none; }
+.row > label, .row .lbl { color:#aaa; }
+.row > label.fixed, .row .lbl.fixed { min-width:82px; }
+.row .unit { color:#aaa; font-size:12px; }
+.row .val, .val { color:#7cf; }
+.chk { display:inline-flex; align-items:center; gap:5px; color:#aaa; }
+.spacer { flex:1 1 auto; }
+.bar { display:flex; align-items:center; gap:6px; padding-top:8px; flex-wrap:wrap; }
+
+.hint { color:#777; font-size:12px; }
+.hint.formula { font-family:ui-monospace,Consolas,monospace; color:#8a8; margin:-2px 0 4px; }
+.statusline { color:#8a8; font-size:12px; padding-top:5px; min-height:1.15em;
+              word-break:break-word; }
+.statusline.err { color:#c77; }
+
+.detail { display:flex; flex-direction:column; gap:2px; padding-top:4px;
+          color:#8a8; font-size:12px;
+          font-family:ui-monospace,Consolas,monospace; word-break:break-word; }
+.detail .warn { color:#fb3; }
+.detail .err  { color:#c77; }
+.detail .ok   { color:#7f7; }
+
+.warnbox { background:#2a2109; border:1px solid #a75; border-radius:4px;
+           color:#fda; font-size:12px; padding:6px 8px; margin:8px 0 0;
+           white-space:pre-wrap; word-break:break-word;
+           font-family:ui-monospace,Consolas,monospace; }
+.warnbox[hidden] { display:none; }
+/* A refusal is not a live hazard (nothing was sent): set apart from amber. */
+.warnbox.refusal { background:#1d1430; border-color:#86c; color:#e6d9ff; }
+.lockhint { color:#8bd; font-size:12px; margin:4px 0; }
+.lockhint[hidden] { display:none; }
+
+.dot { width:8px; height:8px; border-radius:50%; background:#4a8; flex:0 0 auto;
+       display:inline-block; }
+.dot.off  { background:#5a5a5a; }
+.dot.err  { background:#c55; }
+.dot.warn { background:#fb3; }
+
+/* ------------------------------------------------------------ run card ---- */
+.runbar { gap:18px; padding:2px 0 8px; }
+.readout { display:flex; flex-direction:column; gap:3px; }
+.readout .lbl { color:#888; font-size:11px; letter-spacing:.06em; text-transform:uppercase;
+                display:inline-block; min-width:78px; }
+.readout [hidden] { display:none; }
+.bigval { color:#7cf; font-size:18px; font-variant-numeric:tabular-nums;
+          font-family:ui-monospace,Consolas,monospace; }
+
+table.rings { width:100%; border-collapse:collapse; font-size:13px; margin-top:4px; }
+table.rings th { color:#888; font-weight:normal; font-size:11px; text-align:left;
+                 text-transform:uppercase; letter-spacing:.06em; padding:3px 6px;
+                 border-bottom:1px solid #2a2a2a; }
+table.rings td { padding:4px 6px; border-bottom:1px solid #222;
+                 font-variant-numeric:tabular-nums; }
+table.rings td.hz { color:#7cf; font-family:ui-monospace,Consolas,monospace; font-size:15px; }
+table.rings td.tags { color:#8bd; font-size:11px; }
+/* The ring the PLL locks is the one whose number the settings speak about. */
+table.rings tr.refring td:first-child { color:#dde; font-weight:600; }
+
+/* ---------------------------------------------------- standby-only block -- */
+/* While the blade spins these controls are disabled; the block says so as a
+   whole rather than leaving five greyed fields to be puzzled over. */
+.standby-block { border-left:2px solid transparent; padding-left:6px; margin-left:-8px; }
+.standby-block.held { border-left-color:#3a7ca5; }
+.restartchk { color:#fda; font-size:12px; margin:2px 0 4px; }
+.restartchk[hidden] { display:none; }
+
+details { margin-top:8px; border-top:1px solid #2a2a2a; padding-top:6px; }
+details summary { color:#9ab; font-size:12px; cursor:pointer; }
+details[open] summary { margin-bottom:6px; }
+
+.steps:empty { display:none; }
+
+.notice { color:#c77; font-size:12px; padding:6px 0 2px; word-break:break-word; }
+.notice[hidden] { display:none; }
+
+/* Lost contact with the service: everything on screen is last known, so stop
+   what animates, since motion is what reads as live (shell.css body.stale). */
+body.stale .statepill::before { animation:none; }
+body.stale .dot, body.stale .statepill { filter:saturate(.35); }
+
+/* Side-by-side pane: the panel gives this page about half a screen, so the
+   cards stack rather than push a horizontal scrollbar into the iframe. */
+@media (max-width: 780px) {
+  .card.chan { flex-basis:100%; max-width:none; min-width:0; }
+  .row > label.fixed, .row .lbl.fixed { min-width:0; }
+  .wrap { padding:10px 10px 24px; }
+}
