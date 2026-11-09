@@ -50,6 +50,23 @@ if (window.parent !== window) document.documentElement.classList.add("embedded")
         <span class="val" id="run-head"></span></h3>
       <div class="bar runbar">
         <button id="run" class="big">start</button>
+        <span class="nudgebox">
+          <button id="nudge" class="ghost"
+                  title="Pulse the motor so a stopped blade moves off where it
+is sitting. This firmware has no position command, so the distance is set by how
+long and how hard the pulse is, not by an angle. Measure one nudge (REF OUT on
+the scope pulses once per slot) and the angle box below starts working.">nudge</button>
+          <label class="nudgefield">for
+            <input type="number" id="nudge-s" step="0.05" min="0.15" max="2"
+                   value="0.2" aria-label="nudge duration, seconds"> s</label>
+          <label class="nudgefield">at
+            <select id="nudge-push" aria-label="how hard to push">
+              <option value="">gentlest</option>
+            </select></label>
+          <button id="nudge-half" class="ghost" hidden
+                  title="Use the measured calibration to move about half a slot:
+blocked to clear.">½ slot</button>
+        </span>
         <div class="readout">
           <div><span class="lbl">REF OUT</span> <span class="bigval" id="refout">&mdash;</span></div>
           <div id="extrow" hidden><span class="lbl">EXT REF IN</span>

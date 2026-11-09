@@ -14,9 +14,11 @@ import types
 
 import pytest
 
-from mc2000b.controller import LOCK_HOLD_S, LOCK_POLL_S, SETTINGS_EVERY_S, STATE_KEYS, Chopper
+from mc2000b.controller import (LOCK_HOLD_S, LOCK_POLL_S, NUDGE_MAX_S, NUDGE_MIN_S,
+                                SETTINGS_EVERY_S, STATE_KEYS, Chopper)
 from mc2000b.driver import QUERIES, SETTABLE
-from mc2000b.errors import CommandError, NotAllowed, NotInStandby, TransportError
+from mc2000b.errors import (ChopperError, CommandError, NotAllowed, NotInStandby,
+                            TransportError)
 from mc2000b.sim import RIG_SETTINGS, ManualClock, SimMC2000B, SimTransport
 
 READINGS = [k for k in STATE_KEYS if k not in ("connected", "simulated", "port", "backend",
@@ -737,3 +739,142 @@ def test_the_state_names_the_ring_that_chops_the_beam():
     assert chopper.state()["blade"]["beam_ring"] is None
     assert chopper.describe().startswith("MC2F330 standby, set to chop at ")
     assert " on the inner ring and " in chopper.describe()
+
+
+# -- nudge ------------------------------------------------------------------
+# A stopped blade coasts to wherever it stops, which may be across the beam.
+# Firmware 4.16 has no position command (docs/transcripts/fw-4.16.md lists every
+# command it has), so the only lever is a short run. These pin that it is a
+# short run, that it always ends stopped, and that it never pretends to be an
+# angle.
+
+def test_nudge_runs_the_motor_briefly_and_leaves_it_stopped():
+    chopper, sim, clock = _chopper()
+    assert chopper.state()["running"] is False
+    before = clock()
+
+    st = chopper.nudge(0.25)
+
+    assert st["running"] is False, "a nudge must always end with the blade stopped"
+    ran = clock() - before
+    assert ran >= 0.25, f"the motor only ran {ran:.3f}s of the 0.25s asked"
+    assert any("nudge" in n for n in st["notes"]), \
+        "the state must say a nudge happened, since nothing else records it"
+
+
+def test_nudge_sends_only_enable_on_then_off():
+    """No position command exists, so a nudge is exactly two writes."""
+    chopper, sim, clock = _chopper()
+    sim.lines.clear()
+    chopper.nudge(0.2)
+    enables = [c for c in sim.lines if c.startswith("enable=")]
+    assert enables == ["enable=1", "enable=0"], \
+        f"a nudge is one pulse of the motor, got {enables}"
+
+
+def test_nudge_is_refused_while_the_blade_runs():
+    chopper, sim, clock = _chopper()
+    chopper.start()
+    assert chopper.state()["running"] is True
+    with pytest.raises(ChopperError, match="running"):
+        chopper.nudge()
+    assert chopper.state()["running"] is True, "the refusal must not stop the blade"
+
+
+def test_nudge_duration_is_bounded_at_both_ends():
+    chopper, sim, clock = _chopper()
+    # Below the firmware's deaf window the stop would be truncated and the
+    # blade left spinning: that is the one outcome a nudge must never have.
+    for bad in (0.0, NUDGE_MIN_S / 2, -1.0, NUDGE_MAX_S * 2):
+        with pytest.raises(ValueError, match="nudge"):
+            chopper.nudge(bad)
+    with pytest.raises(ValueError):
+        chopper.nudge("soon")
+    assert chopper.state()["running"] is False
+
+
+def test_nudge_stops_the_blade_even_if_the_wait_is_interrupted():
+    """The finally: a cancelled nudge must not leave the motor running.
+
+    Only the nudge's OWN wait is interrupted. The driver sleeps for its deaf
+    window after every set, including the ``enable=1`` that starts the pulse,
+    and blowing that one up would abort before the motor ever ran — proving
+    nothing about the thing under test.
+    """
+    chopper, sim, clock = _chopper()
+    d = chopper.driver
+    dwell = 0.3
+    real_sleep = d.sleep
+
+    def exploding(seconds):
+        if seconds >= dwell:                     # the dwell, not a settle
+            raise RuntimeError("interrupted")
+        return real_sleep(seconds)
+    d.sleep = exploding
+
+    sim.lines.clear()
+    with pytest.raises(RuntimeError):
+        chopper.nudge(dwell)
+    enables = [c for c in sim.lines if c.startswith("enable=")]
+    assert enables == ["enable=1", "enable=0"], \
+        f"the blade must be stopped on the way out, got {enables}"
+    assert chopper.state()["running"] is False
+
+
+def test_nudge_puts_the_configured_frequency_back():
+    """"How hard" retunes the motor for the pulse; the experiment's setting
+    must not be left changed by it."""
+    chopper, sim, clock = _chopper()
+    kept = chopper.state()["frequency"]
+    chopper.nudge(0.2, freq=200)
+    assert chopper.state()["frequency"] == kept
+    # ...and the pulse really did go out at the asked-for speed.
+    assert "freq=200" in sim.lines and f"freq={kept}" in sim.lines
+
+
+def test_nudge_defaults_to_the_gentlest_speed_the_ring_allows():
+    """Least acceleration, so the shortest travel the instrument can give."""
+    chopper, sim, clock = _chopper()
+    sim.lines.clear()
+    chopper.nudge(0.2)
+    # MC1F10HP inner ring: 10 slots x 2 rev/s = 20 Hz.
+    assert "freq=20" in sim.lines
+
+
+def test_slot_geometry_names_the_blocked_to_clear_step():
+    chopper, sim, clock = _chopper()
+    g = chopper.slot_geometry()
+    assert g["ring"] == "inner" and g["slots"] == 10
+    assert g["degrees_per_slot"] == 36.0
+    assert g["degrees_blocked_to_clear"] == 18.0
+
+
+def test_degrees_needs_a_measured_calibration_first():
+    """There is no position feedback, so an angle can only come from a measurement."""
+    chopper, sim, clock = _chopper()
+    with pytest.raises(ValueError, match="calibration"):
+        chopper.nudge(degrees=18)
+
+    chopper.calibrate_nudge(seconds=0.2, freq=20, degrees=16.0)
+    sim.lines.clear()
+    st = chopper.nudge(degrees=18)
+    assert st["running"] is False
+    assert any("18 deg" in n and "estimate" in n for n in st["notes"]), \
+        "an angle derived from one point must be reported as an estimate"
+
+
+def test_an_angle_below_the_shortest_pulse_is_refused_with_the_floor():
+    chopper, sim, clock = _chopper()
+    chopper.calibrate_nudge(seconds=0.2, freq=20, degrees=16.0)
+    with pytest.raises(ValueError, match="finest step"):
+        chopper.nudge(degrees=2)
+    assert chopper.state()["running"] is False
+
+
+def test_seconds_and_degrees_are_not_both_given():
+    chopper, sim, clock = _chopper()
+    chopper.calibrate_nudge(seconds=0.2, freq=20, degrees=16.0)
+    # The controller takes whichever is given; the route is what refuses both,
+    # so here just pin that degrees wins when it is the one asked for.
+    st = chopper.nudge(degrees=18)
+    assert any("18 deg" in n for n in st["notes"])

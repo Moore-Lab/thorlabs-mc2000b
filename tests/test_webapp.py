@@ -353,6 +353,33 @@ def test_start_waits_for_the_lock_and_stop_stops(rig):
     assert [line for line in sim.lines if line.startswith("enable=")] == ["enable=1", "enable=0"]
 
 
+def test_nudge_pulses_the_motor_and_leaves_it_stopped(rig):
+    """A stopped blade sits where it coasted to, which may be across the beam.
+
+    There is no position command in this firmware, so the route runs the motor
+    for a moment. It must always come back stopped.
+    """
+    client, _, sim = rig
+    sim.lines.clear()
+    st = _ok(client.post("/api/nudge", json={}))
+    assert st["running"] is False
+    assert [line for line in sim.lines if line.startswith("enable=")] == \
+        ["enable=1", "enable=0"]
+
+
+def test_nudge_bounds_and_refusal_while_running(rig):
+    client, _, _ = rig
+    # Below the deaf window the stop would be truncated and the blade left on.
+    assert client.post("/api/nudge", json={"seconds": 0.01}).status_code == 422
+    assert client.post("/api/nudge", json={"seconds": 99}).status_code == 422
+    _ok(client.post("/api/start", json={}))
+    r = client.post("/api/nudge", json={})
+    assert r.status_code >= 400 and "running" in r.json()["detail"]
+    # The refusal must not have stopped the blade it refused to nudge.
+    assert client.get("/api/state").json()["running"] is True
+    _ok(client.post("/api/stop", json={}))
+
+
 def test_start_without_waiting(rig):
     client, _, _ = rig
     st = _ok(client.post("/api/start", json={}))

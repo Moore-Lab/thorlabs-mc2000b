@@ -211,6 +211,14 @@ function paintRun(st) {
     btn.className = "big";
   }
 
+  // A nudge only means anything to a stopped blade; the controller refuses it
+  // on a running one, so the button says so rather than offering a refusal.
+  const nb = $("nudge");
+  if (nb) {
+    nb.disabled = !st.connected || !!st.running;
+    nb.textContent = st.connected && st.running ? "nudge (running)" : "nudge";
+  }
+
   if (!st.connected) {
     $("refout").textContent = "—";
     $("extrow").hidden = true;
@@ -383,9 +391,14 @@ function paintBladeConfirm() {
 
 function adopt(st) {
   if (!st || typeof st !== "object") return;
+  const wasConnected = connected;
   S = st;
   connected = !!st.connected;
   const sim = !!st.simulated;
+
+  // The nudge's bounds and the ring geometry depend on the blade, so they are
+  // only knowable once something is connected. Fetch them on the edge.
+  if (connected && (!wasConnected || !NUDGE)) loadNudge();
 
   document.body.classList.toggle("sim", sim && connected);
   $("simbadge").hidden = !(sim && connected);
@@ -493,6 +506,74 @@ async function toggleRun() {
     $("run-stat").dataset.spinning = stopping ? "" : "1";
     adopt(r.j);
   } finally { btn.disabled = !(S && S.connected); }
+}
+
+// A stopped blade sits wherever it coasted to, which may be across the beam.
+// There is no command to move it to an angle (this firmware has none), so the
+// only lever is a short run. Nudge, look, nudge again.
+// What a nudge can do here, fetched once a connection exists: the duration
+// bounds, the ring's geometry (so "half a slot" is a real number) and whether
+// anyone has measured a nudge yet.
+let NUDGE = null;
+
+async function loadNudge() {
+  const r = await getJSON("/nudge");
+  if (!r.ok) return;
+  NUDGE = r.j;
+  const sel = $("nudge-push");
+  if (sel && sel.options.length <= 1 && NUDGE.slots) {
+    // "How hard" is the speed the motor aims for during the pulse, in the
+    // ring's chopping Hz. Gentlest is its minimum; the rest are multiples a
+    // person can reason about rather than arbitrary numbers.
+    const lo = Math.round(NUDGE.min_rev_per_s * NUDGE.slots);
+    [[lo, "gentlest"], [lo * 2, "a bit harder"], [lo * 5, "harder"],
+     [lo * 10, "hard"]].forEach(([hz, label], i) => {
+      const o = document.createElement("option");
+      o.value = i === 0 ? "" : String(hz);
+      o.textContent = `${label} (${hz} Hz)`;
+      if (i === 0) sel.options[0].replaceWith(o); else sel.appendChild(o);
+    });
+  }
+  paintNudge();
+}
+
+function paintNudge() {
+  const half = $("nudge-half");
+  if (!half || !NUDGE) return;
+  const cal = NUDGE.calibration;
+  const step = NUDGE.degrees_blocked_to_clear;
+  half.hidden = !(cal && step);
+  if (cal && step) {
+    half.textContent = `${step}°`;
+    half.title = `Move about ${step}° — one slot is ${NUDGE.degrees_per_slot}° on `
+      + `the ${NUDGE.ring} ring, so this is blocked to clear. Estimated from the `
+      + `calibration (${cal.degrees}° measured at ${cal.seconds} s), not a `
+      + `commanded angle.`;
+  }
+}
+
+async function nudge(body) {
+  if (!S || !S.connected || S.running) return;
+  const btn = $("nudge");
+  btn.disabled = true;
+  line($("run-stat"), "nudging…", false);
+  try {
+    const r = await post("/nudge", body || {});
+    if (!r.ok) { line($("run-stat"), "nudge: " + errOf(r), true); return; }
+    // The controller's own note says what it did and what it does not know.
+    const said = (r.j.notes || []).find(n => n.startsWith("nudged"));
+    line($("run-stat"), said || "nudged — check the beam.", false);
+    adopt(r.j);
+  } finally { btn.disabled = !(S && S.connected) || !!(S && S.running); }
+}
+
+function nudgeByDuration() {
+  const s = parseFloat($("nudge-s").value);
+  const push = $("nudge-push").value;
+  const body = {};
+  if (isFinite(s)) body.seconds = s;
+  if (push) body.freq = Number(push);
+  return nudge(body);
 }
 
 // -------------------------------------------------------------- settings --
@@ -817,6 +898,9 @@ function boot() {
   onEnter($("devsel"), doConnect);
 
   $("run").onclick = toggleRun;
+  $("nudge").onclick = nudgeByDuration;
+  $("nudge-half").onclick = () =>
+    nudge({ degrees: NUDGE && NUDGE.degrees_blocked_to_clear });
 
   for (const key of Object.keys(FIELDS)) {
     const el = $(FIELDS[key]);

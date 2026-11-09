@@ -52,6 +52,9 @@ HTTP API, all JSON::
     POST /api/disconnect                                       -> STATE
     POST /api/start              {wait_lock?: s}               -> STATE
     POST /api/stop                                             -> STATE
+    POST /api/nudge              {seconds?}  pulse a STOPPED blade to a new
+                                 position. NOT an angle -- firmware 4.16 has no
+                                 position command; see Controller.nudge
     POST /api/settings           {frequency, phase, reference, output, nharmonic,
                                   dharmonic, intensity, oncycle, restart?} -> STATE
     POST /api/blade              {blade: index | model, confirm: true}     -> STATE
@@ -92,7 +95,8 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from .blades import BLADES
-from .controller import Chopper, port_spec
+from .controller import (NUDGE_DEFAULT_S, NUDGE_MAX_S, NUDGE_MIN_S, Chopper,
+                         port_spec)
 from .errors import ChopperError, CommandError, NotAllowed, NotInStandby
 from .sim import SIM_DEVICE
 
@@ -355,6 +359,64 @@ def create_app(chopper: Chopper, *, manage_lifecycle: bool = True, reference=Non
     @app.post("/api/stop")
     def post_stop():
         return connected_state(_call(chopper.stop))
+
+    @app.post("/api/nudge")
+    def post_nudge(payload=Body(default_factory=dict)):
+        """Pulse the motor to move a STOPPED blade off where it is sitting.
+
+        ``seconds`` is how long, ``freq`` how hard (the speed it aims for
+        during the pulse; the configured frequency is put back afterwards).
+        ``degrees`` asks for an angle instead and needs a calibration first —
+        this firmware has no position command, so an angle can only ever come
+        from having measured one. See Controller.nudge.
+        """
+        body = _body(payload)
+        seconds = _number(body, "seconds")
+        degrees = _number(body, "degrees")
+        freq = _number(body, "freq")
+        if seconds is not None and degrees is not None:
+            raise HTTPException(422, "give 'seconds' or 'degrees', not both")
+        if seconds is not None and not NUDGE_MIN_S <= seconds <= NUDGE_MAX_S:
+            raise HTTPException(
+                422, f"'seconds' must be {NUDGE_MIN_S:g}-{NUDGE_MAX_S:g}, not "
+                     f"{seconds:g}: below {NUDGE_MIN_S:g} s the firmware's deaf "
+                     f"window would swallow the stop and leave the blade running")
+        return connected_state(_call(
+            chopper.nudge, seconds,
+            freq=None if freq is None else int(freq), degrees=degrees))
+
+    @app.get("/api/nudge")
+    def get_nudge():
+        """What a nudge can do here: the bounds, the ring, and the calibration."""
+        geom = chopper.slot_geometry()
+        return {"min_seconds": NUDGE_MIN_S, "default_seconds": NUDGE_DEFAULT_S,
+                "max_seconds": NUDGE_MAX_S,
+                "calibration": chopper.nudge_cal,
+                **geom,
+                "note": ("this firmware has no position command: a nudge runs "
+                         "the motor briefly and the blade coasts. Degrees are "
+                         "available only after one nudge has been measured.")}
+
+    @app.post("/api/nudge/calibrate")
+    def post_nudge_calibrate(payload=Body(default_factory=dict)):
+        """Record how far one measured nudge actually moved the blade.
+
+        REF OUT (PicoScope input E) pulses once per slot, so counting its edges
+        across a nudge gives the travel: 36 deg per edge on the MC1F10HP's
+        inner ring, 3.6 deg on its outer.
+        """
+        body = _body(payload)
+        seconds = _number(body, "seconds")
+        degrees = _number(body, "degrees")
+        freq = _number(body, "freq")
+        if seconds is None or degrees is None:
+            raise HTTPException(422, "give the 'seconds' the nudge ran and the "
+                                     "'degrees' it was measured to move")
+        try:
+            return chopper.calibrate_nudge(
+                seconds, int(freq) if freq is not None else 0, degrees)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
 
     @app.post("/api/settings")
     def post_settings(payload=Body(default_factory=dict)):

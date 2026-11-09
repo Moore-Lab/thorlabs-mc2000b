@@ -15,6 +15,51 @@ code is shaped the way it is.
 
 ---
 
+## 2026-11-02 — `nudge`: moving a stopped blade off the beam, with no position command
+
+A stopped blade coasts to an arbitrary angle, which on a 10-slot ring is about
+even odds of sitting across the beam. Lucas asked for a nudge, ideally 18° —
+blocked to clear.
+
+**What the instrument can and cannot do.** Firmware 4.16's own command list
+(`docs/transcripts/fw-4.16.md`) has no position command: no jog, no move-to-angle,
+no readout of where the blade is. `phase` shifts REF OUT's timing while the blade
+*runs*; it does nothing to a stopped one. The motor is a spindle driven at a
+frequency. So the only lever is a short run, and three numbers bound it:
+
+- the motor's slowest setting is 2 rev/s (`blades.py`: every range is the track's
+  slots × 2–100 rev/s) = 720 °/s, at which 18° is **25 ms**;
+- the firmware goes deaf ~75–100 ms after storing a set, so the shortest
+  `enable=1` … `enable=0` this driver can send is `SETTLE_S` = **150 ms**. That is
+  the quantum; no smaller nudge exists;
+- but the blade does not reach 2 rev/s in 150 ms — most of so short a pulse is
+  acceleration, and it coasts after the stop. Actual travel is motor dynamics.
+
+**So an angle can be measured, never commanded.** `Controller.nudge` takes
+`seconds` (how long) and `freq` (how hard — the speed the motor aims for during
+the pulse, defaulting to the ring's minimum, the gentlest available). The
+configured chopping frequency is saved and **always** restored, in a `finally`:
+a nudge must not quietly retune the experiment. It refuses while the blade runs,
+and stops the motor in a `finally` so an interrupted nudge can never leave it
+spinning.
+
+`calibrate_nudge(seconds, freq, degrees)` records one measured nudge, after which
+`nudge(degrees=18)` works — scaled linearly from that point and always reported as
+an estimate, since travel is not linear in duration. The rig can measure it:
+REF OUT is cabled to PicoScope input E and pulses once per slot, so counting edges
+across a nudge gives 36°/edge on the MC1F10HP's inner ring, 3.6° on its outer.
+**Nothing is calibrated yet** — the number has to come off the hardware.
+
+`slot_geometry()` reports the ring, its slot count, °/slot and the blocked-to-clear
+half-step (36° and 18° on this blade), which is what the page's "½ slot" button
+uses once a calibration exists.
+
+New: `POST /api/nudge {seconds?|degrees?, freq?}`, `GET /api/nudge` (bounds,
+geometry, calibration), `POST /api/nudge/calibrate`. The page gains a nudge button
+with duration and strength next to start/stop, and a "18°" button that appears
+only once calibrated. 579 tests pass; the parent's 187 pass. **Simulator only —
+the real chopper has not been nudged.**
+
 ## 2026-11-02 (evening) — Run on the chopper; the simulator corrected to what it measured
 
 **Hardware, through the driver** (COM9, the operator's go-ahead; every setting recorded first

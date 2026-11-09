@@ -200,3 +200,14 @@ body.stale .dot, body.stale .statepill { filter:saturate(.35); }
   .row > label.fixed, .row .lbl.fixed { min-width:0; }
   .wrap { padding:10px 10px 24px; }
 }
+
+/* ---------------------------------------------------------------- nudge -- */
+/* A stopped blade sits wherever it coasted to, which may be across the beam.
+   The two boxes are the only two knobs the instrument has: how long the motor
+   runs and how hard it is pushed. There is no angle to command. */
+.nudgebox { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.nudgefield { display:inline-flex; align-items:center; gap:4px;
+              font-size:12px; color:#8a8a8a; }
+.nudgefield input { width:4.2em; }
+.nudgefield select { font-size:12px; }
+#nudge-half { font-variant-numeric:tabular-nums; }
